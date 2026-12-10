@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>نظام الحزام الناقل الآلي لفرز الطماطم حسب النضج – نموذج ثلاثي الأبعاد</title>
+<meta name="claude:search" content="نموذج ثلاثي الأبعاد تفاعلي لحزام ناقل آلي يفرز الطماطم حسب درجة النضج باستخدام حساس اللون TCS3200 وArduino Uno وسيرفو SG90 ومحرك DC وL298N وشاشة LCD. Automated tomato ripeness sorting conveyor 3D simulation.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg1:#f4f5f7;--bg2:#c4c9d1;--fg:#15171a;--pn:rgba(255,255,255,.9);--bd:#b9bec7;--ac:#d62f1f;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg1:#454a54;--bg2:#15171b;--fg:#eef0f3;--pn:rgba(28,30,35,.9);--bd:#4a4f58}}
+:root[data-theme="dark"]{--bg1:#454a54;--bg2:#15171b;--fg:#eef0f3;--pn:rgba(28,30,35,.9);--bd:#4a4f58}
+html{scroll-padding-top:env(safe-area-inset-top,0px);height:100%}
+*{box-sizing:border-box}
+body{margin:0;height:100%;overflow:hidden;font-family:"Segoe UI",Tahoma,Arial,sans-serif;color:var(--fg);background:radial-gradient(circle at 50% 42%,var(--bg1),var(--bg2))}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+h1{position:absolute;top:10px;right:14px;margin:0;font-size:clamp(14px,2.2vw,21px);z-index:3;max-width:62%;line-height:1.35}
+h1 small{display:block;font-weight:400;font-size:.6em;opacity:.7;direction:ltr;text-align:right}
+#bar{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;gap:6px;justify-content:center;z-index:3;width:calc(100% - 20px);max-width:900px}
+button{font:inherit;font-size:13px;padding:7px 11px;border-radius:9px;border:1px solid var(--bd);background:var(--pn);color:var(--fg);cursor:pointer}
+button.on{background:var(--ac);border-color:var(--ac);color:#fff}
+.lb{position:absolute;z-index:2;pointer-events:none;font-size:11px;font-weight:600;white-space:nowrap;padding:2px 7px;border-radius:6px;background:var(--pn);border:1px solid var(--bd);border-right:4px solid var(--c);transform:translate(-50%,-135%);direction:ltr}
+.lb:after{content:"";position:absolute;left:50%;bottom:-7px;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:var(--c);border:1px solid #fff}
+#list{position:absolute;top:56px;left:10px;width:290px;max-height:calc(100% - 140px);overflow:auto;background:var(--pn);border:1px solid var(--bd);border-radius:12px;padding:8px 12px;z-index:3;font-size:12.5px;display:none}
+#list.show{display:block}
+#list div{padding:6px 0;border-bottom:1px solid var(--bd)}
+#list div:last-child{border:0}
+#list b{display:block;direction:ltr;text-align:left}
+#list i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-left:6px;border:1px solid rgba(0,0,0,.4)}
+#list span{opacity:.75}
+#tools{position:absolute;top:10px;left:10px;z-index:3}
+#hint{position:absolute;bottom:92px;width:100%;text-align:center;font-size:12px;opacity:.6;z-index:2;pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<h1>نظام الحزام الناقل الآلي لفرز الطماطم حسب النضج<small>Automated Conveyor Belt System for Tomato Ripeness Classification and Sorting Based on Color Recognition</small></h1>
+<div id="tools"><button id="bList">المكونات</button></div>
+<div id="list"></div>
+<div id="hint">اسحب للتدوير · عجلة/قرص أصابع للتقريب</div>
+<div id="bar">
+<button data-v="q" class="on">عام</button><button data-v="s">حساس اللون</button><button data-v="c">لوحة التحكم</button><button data-v="k">أذرع الفرز</button><button data-v="f">أمام</button><button data-v="b">خلف</button><button data-v="r">جانب</button><button data-v="t">أعلى</button>
+<button id="bOpen">فتح الصندوق</button><button id="bRun" class="on">تشغيل الحزام</button><button id="bLab" class="on">الوسوم</button><button id="bRot">دوران تلقائي</button>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const PI=Math.PI,V3=(x,y,z)=>new THREE.Vector3(x,y,z);
+const cv=document.getElementById('c');
+const R=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true});
+R.setPixelRatio(Math.min(devicePixelRatio,2));R.outputEncoding=THREE.sRGBEncoding;R.toneMapping=THREE.ACESFilmicToneMapping;R.toneMappingExposure=1.05;R.shadowMap.enabled=true;R.shadowMap.type=THREE.PCFSoftShadowMap;
+const S=new THREE.Scene(),C=new THREE.PerspectiveCamera(34,1,.1,80);
+(function(){const es=new THREE.Scene(),g=new THREE.SphereGeometry(10,32,16),pa=g.attributes.position,cl=[];
+ for(let i=0;i<pa.count;i++){const v=.15+.85*Math.pow(pa.getY(i)/20+.5,1.3);cl.push(v,v,v*1.04)}
+ g.setAttribute('color',new THREE.Float32BufferAttribute(cl,3));es.add(new THREE.Mesh(g,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.BackSide})));
+ [[6,5,6],[-7,3,-4],[0,9,0]].forEach(p=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(6,4),new THREE.MeshBasicMaterial({color:0xffffff,side:THREE.DoubleSide}));m.position.set(...p);m.lookAt(0,0,0);es.add(m)});
+ S.environment=new THREE.PMREMGenerator(R).fromScene(es,.02).texture})();
+S.add(new THREE.HemisphereLight(0xffffff,0x667088,.45));
+const dl=new THREE.DirectionalLight(0xffffff,1);dl.position.set(5,10,6);dl.castShadow=true;dl.shadow.mapSize.set(2048,2048);Object.assign(dl.shadow.camera,{left:-8,right:8,top:8,bottom:-8,near:1,far:30});dl.shadow.bias=-.0006;S.add(dl);
+const sl=new THREE.PointLight(0xffffff,0,2.5);sl.position.set(-1.2,1.3,0);S.add(sl);
+const W=new THREE.Group();S.add(W);
+const gnd=new THREE.Mesh(new THREE.PlaneGeometry(26,26),new THREE.ShadowMaterial({opacity:.3}));gnd.rotation.x=-PI/2;gnd.receiveShadow=true;S.add(gnd);
+// ---------- helpers ----------
+const M=(c,o={})=>new THREE.MeshStandardMaterial(Object.assign({color:c,roughness:.5,metalness:.1},o));
+const GOLD=0xd4a93a,METAL=0xc8ccd4,ALC=0xc9ced6,AL={metalness:.85,roughness:.35};
+function bx(g,w,h,d,c,x=0,y=0,z=0,o={}){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),M(c,o));m.position.set(x,y,z);g.add(m);return m}
+function cy(g,r,h,c,x,y,z,ax,o={}){const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,32),M(c,o));m.position.set(x,y,z);if(ax=='x')m.rotation.z=PI/2;if(ax=='z')m.rotation.x=PI/2;g.add(m);return m}
+function G(x,y,z,p=W){const g=new THREE.Group();g.position.set(x,y,z);p.add(g);return g}
+function tex(w,h,fn){const c=document.createElement('canvas');c.width=w;c.height=h;fn(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;t.anisotropy=8;return t}
+function silk(g,w,h,z,fn,px=900,ox=0,oy=0){const Wc=px,Hc=Math.round(px*h/w),s=px/w,P=(X,Y)=>[(X/w+.5)*Wc,(.5-Y/h)*Hc];
+ const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map:tex(Wc,Hc,c=>fn(c,P,s)),transparent:true}));m.position.set(ox,oy,z);g.add(m);return m}
+const T=(c,P,s,t,X,Y,sz,col='#fff')=>{const[a,b]=P(X,Y);c.fillStyle=col;c.font='bold '+sz*s+'px Arial';c.textAlign='center';c.textBaseline='middle';c.fillText(t,a,b)};
+const D=(c,P,s,X,Y,r,col)=>{const[a,b]=P(X,Y);c.fillStyle=col;c.beginPath();c.arc(a,b,r*s,0,7);c.fill()};
+const hole=(c,P,s,X,Y,r)=>{D(c,P,s,X,Y,r*1.7,'#d8b04a');D(c,P,s,X,Y,r,'#0a0a0a')};
+const RC=(c,P,s,X,Y,w,h,col)=>{const[a,b]=P(X,Y);c.fillStyle=col;c.fillRect(a-w*s/2,b-h*s/2,w*s,h*s)};
+function hdr(g,n,pitch,x,y,z,vert,pl=.1){const len=n*pitch;bx(g,vert?.045:len,vert?len:.045,.04,0x151517,x,y,z);for(let i=0;i<n;i++){const o=(i-(n-1)/2)*pitch;bx(g,.014,.014,pl,GOLD,vert?x:x+o,vert?y+o:y,z+.03,{metalness:.9,roughness:.25})}}
+function ic(g,w,h,x,y,z,t,col=0x141416,tc='#cfcfcf'){bx(g,w,h,.018,col,x,y,z,{roughness:.35});if(t)silk(g,w,h,z+.0095,(c,P,s)=>{D(c,P,s,-w*.36,h*.34,Math.min(w,h)*.06,'#bbb');T(c,P,s,t,0,0,Math.min(w,h)*.2,tc)},256,x,y)}
+const smd=(g,x,y,z,v)=>bx(g,v?.014:.03,v?.03:.015,.012,v?0x151515:0xb9a06a,x,y,z);
+const led=(g,x,y,z,c)=>bx(g,.03,.018,.014,c,x,y,z,{emissive:c,emissiveIntensity:1.3});
+function wire(pts,col,r=.011){W.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p=>V3(...p))),40,r,6),M(col,{roughness:.6})))}
+const L=[];function reg(name,desc,col,obj,inn,dy=.15){L.push({name,desc,col,obj,inn,dy})}
+// ---------- frame & belt ----------
+[-3,-1,1,3].forEach(x=>[-.5,.5].forEach(z=>{bx(W,.08,.82,.08,ALC,x,.41,z,AL);cy(W,.07,.03,0x222222,x,.015,z)}));
+[-3,-1,1,3].forEach(x=>{bx(W,.06,.06,1.08,ALC,x,.2,0,AL);bx(W,.06,.05,1.0,ALC,x,.82,0,AL)});
+[-.5,.5].forEach(z=>bx(W,6.9,.08,.07,ALC,0,.82,z,AL));
+bx(W,6.4,.02,.9,0x3a3d44,0,.84,0);
+const bt=tex(256,128,(c,w,h)=>{c.fillStyle='#2a2c31';c.fillRect(0,0,w,h);c.fillStyle='#383b42';c.fillRect(0,0,w*.12,h);c.fillStyle='#17181b';c.fillRect(w*.12,0,w*.04,h)});
+bt.wrapS=THREE.RepeatWrapping;bt.repeat.set(18,1);
+const belt=bx(W,6.4,.03,.92,0xffffff,0,.9,0,{roughness:.85});belt.material.map=bt;
+bx(W,6.4,.02,.92,0x222428,0,.685,0,{roughness:.85});
+[-3.2,3.2].forEach(x=>{cy(W,.115,.92,0x2a2c31,x,.8,0,'z',{roughness:.8});cy(W,.03,1.3,METAL,x,.8,0,'z',{metalness:.9,roughness:.3})});
+const guard=(a,b,z)=>bx(W,b-a,.08,.03,0xb9bec7,(a+b)/2,.955,z,AL);
+guard(-3.2,.7,.47);guard(1.4,3.2,.47);guard(-3.2,1.7,-.47);guard(2.4,3.2,-.47);
+reg('Conveyor Belt + Rollers','الحزام المطاطي والأسطوانات',0x555a63,belt,0,.25);
+reg('Aluminium Frame','الهيكل المعدني',0xc9ced6,W.children[0],0,.7);
+// feed ramp
+{const rg=G(-3.6,1.2,0);rg.rotation.z=-.35;bx(rg,.75,.03,.8,ALC,0,0,0,AL);[-.4,.4].forEach(z=>bx(rg,.75,.09,.03,ALC,0,.05,z,AL));
+ [-.4,.4].forEach(z=>bx(W,.05,1.1,.05,ALC,-3.9,.55,z,AL));reg('Feeding Ramp','منزلق تغذية الطماطم',0xc9ced6,rg,0,.2)}
+const rampY=x=>1.2-.365*(x+3.6);
+// ---------- DC gear motor ----------
+{const m=G(-3.2,.8,0);bx(m,.3,.3,.03,0x30343b,0,0,-.62);cy(m,.13,.24,0xd9a93b,0,0,-.75,'z',{metalness:.8,roughness:.35});cy(m,.12,.5,0xb6bbc3,0,0,-1.12,'z',{metalness:.85,roughness:.3});cy(m,.115,.07,0x111114,0,0,-1.4,'z');cy(m,.05,.1,METAL,0,0,-.58,'z',{metalness:.9});
+ bx(m,.05,.5,.05,ALC,0,-.25,-.62,AL);bx(m,.04,.02,.09,0x111,.0,.0,-1.45);
+ silk(m,.3,.12,.0,()=>{},16);
+ wire([[-3.2,.9,-1.42],[-3.0,1.05,-1.3],[-2.6,.95,-1.1]],0xd22,.014);wire([[-3.17,.9,-1.42],[-2.97,1.03,-1.3],[-2.6,.93,-1.1]],0x111,.014);
+ reg('DC Gear Motor 12V','محرك DC بصندوق تروس لتحريك الحزام',0xd9a93b,m,0,.3)}
+// ---------- gantry, hood, TCS3200 ----------
+[-.58,.58].forEach(z=>bx(W,.08,.94,.08,ALC,-1.2,1.33,z,AL));bx(W,.1,.08,1.24,ALC,-1.2,1.78,0,AL);
+bx(W,.56,.03,.9,0x1e2126,-1.2,1.695,0,{roughness:.6});[-.435,.435].forEach(z=>bx(W,.56,.44,.03,0x1e2126,-1.2,1.47,z,{roughness:.6}));
+{const hd=G(-1.2,1.47,0);reg('Light Shroud (Hood)','غطاء يمنع الضوء الخارجي',0x1e2126,hd,0,.3)}
+const sg=G(-1.2,1.665,0);sg.rotation.x=PI/2;
+bx(sg,.3,.3,.02,0x14181f,0,0,0,{roughness:.5});
+silk(sg,.3,.3,.0105,(c,P,s)=>{T(c,P,s,'TCS3200',0,-.105,.035);['S0','S1','S2','S3','OUT','OE','VCC'].forEach((t,i)=>{T(c,P,s,t,(i-3)*.04,.115,.012,'#bbb')});[[-.12,-.12],[.12,-.12],[-.12,.0],[.12,.0]].forEach(p=>hole(c,P,s,p[0],p[1],.01))},900);
+[[-.09,.07],[.09,.07],[-.09,-.06],[.09,-.06]].forEach(p=>{const l=bx(sg,.05,.05,.025,0xffffff,p[0],p[1],.018,{emissive:0xffffff,emissiveIntensity:1.5})});
+bx(sg,.1,.1,.02,0xbfc4cc,0,.0,.02,{metalness:.7,roughness:.3});
+silk(sg,.08,.08,.031,(c,P,s)=>{const cs=['#d33','#3a3','#33d','#ddd'];for(let i=0;i<4;i++)for(let j=0;j<4;j++){RC(c,P,s,-.03+i*.02,.03-j*.02,.017,.017,cs[(i+j)%4])}},256);
+hdr(sg,7,.04,0,.13,-.03,false,.06);
+reg('TCS3200 Color Sensor','حساس اللون RGB',0x14181f,sg,0,.25);
+// ---------- IR sensor FC-51 ----------
+{const ir=G(-2.2,1.02,.6);ir.rotation.y=PI;bx(W,.3,.03,.16,ALC,-2.2,.875,.6,AL);bx(W,.03,.16,.16,ALC,-2.2,.955,.66,AL);
+ bx(ir,.26,.1,.015,0x1b8a3d,0,0,0);silk(ir,.26,.1,.0085,(c,P,s)=>{T(c,P,s,'FC-51',0,-.03,.03);hole(c,P,s,-.11,.03,.008)},500);
+ cy(ir,.03,.07,0xeaf1ff,-.065,.0,.045,'z',{roughness:.1,transparent:true,opacity:.85});cy(ir,.03,.07,0x0a0a0c,.065,.0,.045,'z',{roughness:.3});
+ bx(ir,.045,.05,.04,0x1f5fd0,.0,.0,.027);ic(ir,.04,.025,.0,-.035,.012,'LM393');led(ir,.1,-.04,.012,0xff2a2a);led(ir,.1,-.015,.012,0x30ff55);hdr(ir,3,.03,0,.045,-.03,false,.05);
+ reg('IR Obstacle Sensor FC-51','كشف وصول الطماطم',0x1b8a3d,ir,0,.2)}
+// ---------- servos & sorting arms ----------
+const arms=[];
+function servo(px,zs,sign,k,dir,name,col){const s=G(px,.99,zs);bx(W,.3,.03,.3,ALC,px,.865,zs*1.03,AL);
+ bx(s,.22,.2,.11,0x2757c9,0,0,0,{roughness:.4});bx(s,.34,.02,.11,0x2757c9,0,.07,0);[-.14,.14].forEach(x=>cy(s,.012,.025,METAL,x,.07,0,'y',{metalness:.9}));cy(s,.035,.04,0x2757c9,0,.115,0,'y');
+ silk(s,.14,.08,.0555,(c,P,sc)=>{T(c,P,sc,'SG90',0,.0,.05,'#fff')},300,0,-.03);
+ wire([[px-.11,.97,zs],[px-.3,.92,zs*1.1],[px-.55,.9,zs*1.4]],0xe8761a,.007);wire([[px-.11,.99,zs],[px-.3,.94,zs*1.1],[px-.55,.92,zs*1.4]],0xd22,.007);wire([[px-.11,1.01,zs],[px-.3,.96,zs*1.1],[px-.55,.94,zs*1.4]],0x5a3a1a,.007);
+ const a=G(px,1.12,zs);cy(a,.055,.03,0xf4f4f4,0,0,0,'y');bx(a,.22,.03,.05,0xf4f4f4,.08,0,0);bx(a,1.0,.1,.03,0xf0641a,.55,0,0,{roughness:.4});
+ arms.push({a,px,sign,k,dir,t:0});reg(name,'سيرفو SG90 + ذراع دفع',col,s,0,.25)}
+servo(.4,-.58,-1,2,1,'SG90 Servo – Arm 1 (Unripe)',0x2757c9);servo(1.45,.58,1,1,-1,'SG90 Servo – Arm 2 (Half-ripe)',0x2757c9);
+// ---------- bins ----------
+function bin(cx,cz,sx,sz,col,t,name){const b=G(cx,0,cz);bx(b,sx,.04,sz,col,0,.02,0);[[0,-sz/2,sx,.04],[0,sz/2,sx,.04]].forEach(p=>bx(b,p[2],.5,p[3],col,p[0],.25,p[1]));[-sx/2,sx/2].forEach(x=>bx(b,.04,.5,sz,col,x,.25,0));
+ [[0,-sz/2,sx+.04,.06],[0,sz/2,sx+.04,.06]].forEach(p=>bx(b,p[2],.04,p[3],0xeeeeee,p[0],.5,p[1]));[-sx/2,sx/2].forEach(x=>bx(b,.06,.04,sz,0xeeeeee,x,.5,0));
+ const lt=tex(512,160,(c,w,h)=>{c.fillStyle='#f4f4f4';c.fillRect(0,0,w,h);c.fillStyle='#'+col.toString(16).padStart(6,'0');c.fillRect(0,0,w,34);c.fillStyle='#111';c.textAlign='center';c.font='bold 50px Arial';c.fillText(t[0],w/2,92);c.font='bold 40px Arial';c.fillText(t[1],w/2,138)});
+ const p=new THREE.Mesh(new THREE.PlaneGeometry(Math.min(sz,.8)*.9,.2),new THREE.MeshBasicMaterial({map:lt}));p.rotation.y=PI/2;p.position.set(sx/2+.025,.27,0);b.add(p);reg(name,'صندوق التجميع',col,b,0,.7)}
+bin(1.05,1.2,.9,.8,0x6aab2a,['UNRIPE','GREEN'],'Bin 1 – Unripe (Green)');
+bin(2.05,-1.2,.9,.8,0xf0861a,['HALF-RIPE','ORANGE'],'Bin 2 – Half-ripe (Orange)');
+bin(3.75,0,.9,1.0,0xd0261c,['RIPE','RED'],'Bin 3 – Ripe (Red)');
+// ---------- control box ----------
+const BX=-1.6,BY=1.5,BZ=-1.4,box=G(BX,BY,BZ);
+cy(W,.06,1.05,ALC,BX,.525,BZ,'y',AL);bx(W,.5,.03,.5,ALC,BX,.015,BZ,AL);
+const GR=0xb9bec6;bx(box,1.3,.9,.03,GR,0,0,-.15,{roughness:.4});bx(box,1.3,.03,.32,GR,0,.435,0);bx(box,1.3,.03,.32,GR,0,-.435,0);[-.635,.635].forEach(x=>bx(box,.03,.9,.32,GR,x,0,0));bx(box,1.2,.8,.012,0xdfe2e7,0,0,-.13,{metalness:.5,roughness:.4});
+const lid=G(-.65,0,.15,box);bx(lid,1.3,.9,.03,0xd0d4da,.65,0,0,{roughness:.35});
+const lcdC=document.createElement('canvas');lcdC.width=640;lcdC.height=160;const lx=lcdC.getContext('2d'),lt2=new THREE.CanvasTexture(lcdC);lt2.encoding=THREE.sRGBEncoding;
+function lcd(a,b){lx.fillStyle='#86d65e';lx.fillRect(0,0,640,160);lx.fillStyle='#143a10';lx.font='bold 54px "Courier New",monospace';lx.textAlign='left';lx.fillText(a,22,64);lx.fillText(b,22,136);lt2.needsUpdate=true}
+lcd('TOMATO SORTER','READY');
+bx(lid,.62,.22,.02,0x1b1c1f,.65,.2+0,.025);bx(lid,.62,.22,.0,0x1b1c1f,.65,.2,.0);
+const lp=new THREE.Mesh(new THREE.PlaneGeometry(.52,.13),new THREE.MeshBasicMaterial({map:lt2}));lp.position.set(.65,.2,.037);lid.add(lp);
+silk(lid,1.3,.9,.0165,(c,P,s)=>{T(c,P,s,'AUTOMATED TOMATO SORTER',0,.38,.045,'#223');T(c,P,s,'START',-.35,-.2,.028,'#222');T(c,P,s,'STOP',-.12,-.2,.028,'#222');T(c,P,s,'RESET',.11,-.2,.028,'#222');T(c,P,s,'E-STOP',.45,-.34,.028,'#222');['POWER','RUN','FAULT'].forEach((t,i)=>T(c,P,s,t,-.35+i*.23,-.37,.022,'#222'))},1300,.65,0);
+function btn(X,Y,r,col){cy(lid,r*1.3,.02,0x2a2c31,.65+X,Y,.025,'z');cy(lid,r,.035,col,.65+X,Y,.035,'z',{roughness:.25})}
+btn(-.35,-.12,.05,0x1fbf4b);btn(-.12,-.12,.05,0xe01010);btn(.11,-.12,.05,0xf2c500);cy(lid,.13,.03,0xf2c500,.65+.45,-.18,.025,'z');cy(lid,.09,.06,0xd90f0f,.65+.45,-.18,.055,'z',{roughness:.25});
+[[-.35,0x30ff55],[-.12,0xf2c500],[.11,0xff2a2a]].forEach(p=>{const l=new THREE.Mesh(new THREE.SphereGeometry(.028,16,16),M(p[1],{emissive:p[1],emissiveIntensity:1.2}));l.position.set(.65+p[0],-.3,.03);l.scale.z=.6;lid.add(l)});
+const lcdA=G(.65,.2,.04,lid),btnA=G(.65-.1,-.12,.05,lid);
+reg('LCD 16x2 I2C','عرض النتائج وعدد الطماطم',0x2e9f3a,lcdA,0,.15);reg('Buttons + E-Stop + LEDs','أزرار التشغيل والطوارئ ومؤشرات الحالة',0xe01010,btnA,0,.2);
+// Arduino Uno
+{const a=G(-.35,.2,-.115,box);bx(a,.55,.43,.03,0x0a8a94,0,0,0,{roughness:.45});
+ silk(a,.55,.43,.0155,(c,P,s)=>{T(c,P,s,'ARDUINO',.0,.07,.06);T(c,P,s,'UNO',.0,.015,.05);T(c,P,s,'DIGITAL (PWM~)',.06,.185,.016);T(c,P,s,'ANALOG IN',.15,-.185,.016);T(c,P,s,'POWER',-.11,-.185,.016);hole(c,P,s,-.24,.17,.016);hole(c,P,s,.24,-.15,.016)},1000);
+ bx(a,.14,.12,.11,0xc4c8cf,-.215,.09,.05,{metalness:.85,roughness:.3});bx(a,.12,.1,.1,0x141416,-.225,-.12,.05);ic(a,.3,.07,.08,-.04,.025,'ATMEGA328P',0x141416);bx(a,.04,.04,.02,0xc4c8cf,-.1,.09,.02,{metalness:.8});cy(a,.025,.025,0xd22,-.12,.15,.035,'z');ic(a,.07,.07,-.12,-.05,.025,'16U2');led(a,.0,-.1,.02,0x30ff55);
+ hdr(a,10,.04,.06,.19,.035,false,.06);hdr(a,8,.038,-.11,-.19,.035,false,.06);hdr(a,6,.038,.155,-.19,.035,false,.06);
+ reg('Arduino Uno R3','المتحكم الرئيسي ATmega328P',0x0a8a94,a,1,.25)}
+// L298N
+{const l=G(.25,.22,-.115,box);bx(l,.32,.32,.03,0xc0262d,0,0,0);silk(l,.32,.32,.0155,(c,P,s)=>{T(c,P,s,'L298N',-.07,-.12,.04);T(c,P,s,'DUAL H-BRIDGE',.05,-.14,.017);hole(c,P,s,-.14,.14,.01);hole(c,P,s,.14,.14,.01);hole(c,P,s,-.14,-.14,.01);hole(c,P,s,.14,-.14,.01)},700);
+ bx(l,.14,.1,.04,0x16161a,.0,.04,.03);for(let i=0;i<6;i++)bx(l,.14,.12,.012,0x1e1e22,.0,.045,.075+i*.014);
+ [[-.15,.06],[.15,.06],[.0,-.15]].forEach(p=>bx(l,.06,.07,.07,0x1e66d6,p[0],p[1],.05));cy(l,.03,.07,0x111,-.1,-.1,.05,'z');hdr(l,6,.03,.0,-.06,.035,false,.05);hdr(l,4,.03,.1,-.05,.035,false,.05);
+ reg('L298N Motor Driver','مشغل المحرك',0xc0262d,l,1,.25)}
+// PSU
+{const p=G(-.1,-.22,-.1,box);bx(p,.6,.3,.11,0xb9bec6,0,0,.0,{metalness:.8,roughness:.4});silk(p,.6,.3,.0565,(c,P,s)=>{for(let i=-9;i<=9;i++)for(let j=-3;j<=3;j++)D(c,P,s,i*.028,j*.03+.02,.007,'#222');c.fillStyle='#f2f2f2';const[a,b]=P(.2,-.12);c.fillRect(a-.1*s,b-.035*s,.2*s,.07*s);T(c,P,s,'12V 5A',.2,-.12,.04,'#111')},900);
+ [-.2,-.1,0,.1,.2].forEach(x=>bx(p,.07,.06,.06,0x2fa84f,x,-.18,.0));
+ reg('12V 5A Power Supply','مصدر تغذية 12 فولت',0xb9bec6,p,1,.2)}
+wire([[-1.95,1.4,-1.5],[-1.75,1.3,-1.5],[-1.55,1.35,-1.5],[-1.35,1.5,-1.5]],0xf2c500,.01);wire([[-1.93,1.4,-1.5],[-1.73,1.28,-1.5],[-1.53,1.33,-1.5],[-1.33,1.48,-1.5]],0x30c040,.01);
+wire([[-1.45,1.3,-1.5],[-1.4,1.4,-1.5],[-1.3,1.55,-1.5]],0xd22,.014);
+[0xf2c500,0x30c040,0x2a6fff,0xffffff].forEach((c,i)=>wire([[-1.9+i*.02,1.95,-1.55],[-1.9,2.1,-1.2],[-1.6,2.0,-.7],[-1.25,1.85,-.45],[-1.2+(i-1.5)*.02,1.7,-.12]],c,.007));
+// ---------- tomatoes ----------
+const TC=[0xd0261c,0xf0861a,0x6aab2a],tmat=TC.map(c=>new THREE.MeshPhysicalMaterial({color:c,roughness:.3,clearcoat:.6,clearcoatRoughness:.2}));
+function tomato(k){const g=new THREE.Group(),b=new THREE.Mesh(new THREE.SphereGeometry(.17,32,24),tmat[k]);b.scale.y=.85;g.add(b);const gm=M(0x2f7a22,{roughness:.6});
+ for(let i=0;i<5;i++){const s=new THREE.Mesh(new THREE.ConeGeometry(.035,.12,4),gm),a=i*PI*2/5;s.position.set(Math.cos(a)*.035,.145,Math.sin(a)*.035);s.rotation.set(Math.sin(a)*1.3,0,-Math.cos(a)*1.3);g.add(s)}
+ const st=new THREE.Mesh(new THREE.CylinderGeometry(.012,.015,.07,8),gm);st.position.y=.17;g.add(st);g.traverse(o=>{if(o.isMesh)o.castShadow=true});return g}
+W.traverse(o=>{if(o.isMesh&&!o.material.isMeshBasicMaterial){o.castShadow=true;o.receiveShadow=true}});
+// ---------- simulation ----------
+const toms=[],cnt=[0,0,0],NM=['RIPE','HALF-RIPE','UNRIPE'],p2=n=>String(n).padStart(2,'0');
+let spawnT=.5,time=0,run=true,openT=0;
+function spawn(){const r=Math.random(),k=r<.4?0:r<.7?1:2,m=tomato(k);m.userData={k,s:'ramp',vy:0};m.position.set(-3.85,rampY(-3.85)+.17,(Math.random()-.5)*.16);W.add(m);toms.push(m)}
+function step(dt){if(!run)return;time+=dt;spawnT-=dt;if(spawnT<=0){spawn();spawnT=2.4}bt.offset.x-=.6*dt/.35;
+ for(let i=toms.length-1;i>=0;i--){const m=toms[i],u=m.userData,p=m.position;
+  if(u.s=='ramp'){p.x+=.7*dt;p.y=rampY(p.x)+.17;m.rotation.z-=dt*3;if(p.x>-3.25)u.s='drop'}
+  else if(u.s=='drop'){u.vy-=9*dt;p.y+=u.vy*dt;p.x+=.5*dt;if(p.y<=1.06){p.y=1.06;u.vy=0;u.s='belt'}}
+  else if(u.s=='belt'){p.x+=.6*dt;m.rotation.z-=.6*dt/.17;
+   if(!u.seen&&p.x>-1.2){u.seen=1;cnt[u.k]++;lcd('CLASS:'+NM[u.k],'R:'+p2(cnt[0])+' H:'+p2(cnt[1])+' U:'+p2(cnt[2]));sl.color.setHex(TC[u.k]);sl.intensity=2.2}
+   arms.forEach(a=>{if(u.k==a.k&&!u.armed&&p.x>=a.px+.3){u.armed=1;a.t=.8;u.pushAt=time+.27;u.arm=a}});
+   if(u.pushAt&&time>=u.pushAt)u.s='push';if(p.x>3.2){u.s='fall';u.vx=.6;u.vz=0;u.vy=0}}
+  else if(u.s=='push'){p.z+=u.arm.dir*1.1*dt;p.x+=.5*dt;m.rotation.x+=u.arm.dir*dt*4;if(Math.abs(p.z)>.5){u.s='fall';u.vx=.5;u.vz=u.arm.dir*1.1;u.vy=0}}
+  else if(u.s=='fall'){u.vy-=9*dt;p.y+=u.vy*dt;p.x+=u.vx*dt;p.z+=u.vz*dt;if(p.y<=.2){p.y=.2;u.s='dead';u.dt=1.2}}
+  else{u.dt-=dt;if(u.dt<=0){W.remove(m);toms.splice(i,1)}}}
+ arms.forEach(a=>{if(a.t>0){a.t-=dt;const q=Math.max(0,1-a.t/.8);a.a.rotation.y=a.sign*1.0*Math.sin(PI*q)}else a.a.rotation.y=0});
+ sl.intensity=Math.max(0,sl.intensity-dt*2.5)}
+// ---------- UI ----------
+const lay=document.body,list=document.getElementById('list'),hx=c=>'#'+c.toString(16).padStart(6,'0');
+const labs=L.map(l=>{const d=document.createElement('div');d.className='lb';d.style.setProperty('--c',hx(l.col));d.textContent=l.name;lay.appendChild(d);return d});
+list.innerHTML=L.map(l=>`<div><b><i style="background:${hx(l.col)}"></i>${l.name}</b><span>${l.desc}</span></div>`).join('');
+let th=.8,ph=1.2,rad=10.5,tth=th,tph=ph,trad=rad,tg=V3(0,.8,0),ct=V3(0,.8,0),showL=true,auto=false;
+const Vw={q:[.8,1.2,10.5,0,.8,0],s:[.7,1.25,3.8,-1.2,1.3,0],c:[.1,1.4,4.4,-1.6,1.5,-1.4],k:[.9,1.15,5.4,1.5,.9,0],f:[0,1.4,10,0,.8,0],b:[PI,1.4,10,0,.8,0],r:[PI/2,1.4,9.5,0,.8,0],t:[0,.15,11,0,.5,0]};
+const rot=document.getElementById('bRot'),stopAuto=()=>{auto=false;rot.classList.remove('on')};
+document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-v]').forEach(x=>x.classList.remove('on'));b.classList.add('on');const v=Vw[b.dataset.v];stopAuto();tth=v[0]+Math.round((th-v[0])/(2*PI))*2*PI;tph=v[1];trad=v[2];tg.set(v[3],v[4],v[5])});
+rot.onclick=()=>{auto=!auto;rot.classList.toggle('on',auto)};
+document.getElementById('bOpen').onclick=e=>{e.target.classList.toggle('on');openT=openT?0:1};
+document.getElementById('bRun').onclick=e=>{run=!run;e.target.classList.toggle('on',run)};
+document.getElementById('bLab').onclick=e=>{showL=!showL;e.target.classList.toggle('on',showL)};
+document.getElementById('bList').onclick=e=>{list.classList.toggle('show');e.target.classList.toggle('on')};
+let drag=null;const pts=new Map();
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,e);drag={x:e.clientX,y:e.clientY};stopAuto()});
+cv.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId))return;
+ if(pts.size==2){const a=[...pts.values()],o=Math.hypot(a[0].clientX-a[1].clientX,a[0].clientY-a[1].clientY);pts.set(e.pointerId,e);const b=[...pts.values()],n=Math.hypot(b[0].clientX-b[1].clientX,b[0].clientY-b[1].clientY);trad=Math.min(16,Math.max(2.2,trad*o/n));return}
+ pts.set(e.pointerId,e);tth-=(e.clientX-drag.x)*.008;tph=Math.min(3.0,Math.max(.12,tph-(e.clientY-drag.y)*.008));drag={x:e.clientX,y:e.clientY}});
+const up=e=>pts.delete(e.pointerId);cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+cv.addEventListener('wheel',e=>{e.preventDefault();trad=Math.min(16,Math.max(2.2,trad*(1+e.deltaY*.001)))},{passive:false});
+function size(){const w=innerWidth,h=innerHeight;R.setSize(w,h,false);C.aspect=w/h;C.fov=w/h<.8?58:34;C.updateProjectionMatrix()}
+addEventListener('resize',size);size();
+const tmp=V3(0,0,0);let last=performance.now();
+function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;step(dt);
+ if(auto)tth+=.004;th+=(tth-th)*.1;ph+=(tph-ph)*.1;rad+=(trad-rad)*.1;ct.lerp(tg,.1);
+ lid.rotation.y+=(-1.9*openT-lid.rotation.y)*.1;
+ C.position.set(ct.x+rad*Math.sin(ph)*Math.sin(th),ct.y+rad*Math.cos(ph),ct.z+rad*Math.sin(ph)*Math.cos(th));C.lookAt(ct);C.updateMatrixWorld();
+ const w=innerWidth,h=innerHeight;
+ L.forEach((l,i)=>{const d=labs[i];if(!showL||(l.inn&&lid.rotation.y>-.9)){d.style.display='none';return}
+  l.obj.getWorldPosition(tmp);tmp.y+=l.dy;tmp.project(C);if(tmp.z>1){d.style.display='none';return}
+  d.style.display='block';d.style.left=((tmp.x+1)/2*w)+'px';d.style.top=((1-tmp.y)/2*h)+'px'});
+ R.render(S,C);requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
